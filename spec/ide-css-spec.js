@@ -9,10 +9,11 @@ const resolveServerWithContext = (context, configuredPath) => {
 const resolveServer = (configuredPath, managedServer = null) =>
   resolveServerWithContext(serverContext({ rootPath: __dirname, managedServer }), configuredPath);
 
-const registerAdapter = () => {
+const registerAdapter = (serviceOptions = {}) => {
   let adapter;
   const main = lumine.packages.getActivePackage("ide-css").mainModule;
   const disposable = main.consumeIde({
+    ...serviceOptions,
     registerAdapter(registered) {
       adapter = registered;
       return { dispose() {} };
@@ -83,10 +84,21 @@ describe("ide-css adapter", () => {
     expect(adapter.languageIdForScope("source.css.less")).toBe("less");
     expect(adapter.settingsKeyPaths).toEqual(["ide-css"]);
     expect(adapter.stdioServer.configuredPathKey).toBe("ide-css.serverPath");
+    expect(adapter.managedServer).toBeUndefined();
     expect(adapter.restartKeyPaths).toEqual(["ide-css.customData"]);
     const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: __dirname }));
     expect(launch.cwd).toBe(__dirname);
     expect(launch.transport).toBe("stdio");
+    expect(launch.args).toEqual([adapter.stdioServer.bundledModule(), "--stdio"]);
+  });
+
+  it("offers the managed server when IDE applies npm overrides", () => {
+    const managed = registerAdapter({ supportsManagedNpmOverrides: true });
+    try {
+      expect(managed.adapter.managedServer).toEqual(managedServer);
+    } finally {
+      managed.disposable.dispose();
+    }
   });
 
   it("declares supported URI schemes, custom data, and the static formatter capability", () => {
