@@ -252,10 +252,7 @@ describe("ide-css shared server resolution", () => {
     await assert.rejects(resolveServerWithContext(context, ""), {
       message: "The managed installation is corrupt.",
     });
-    assert.deepEqual(
-      getManagedServer.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(getManagedServer), [[]]);
   });
 
   it("preserves an unavailable selection as null", async () => {
