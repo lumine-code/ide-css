@@ -1,13 +1,19 @@
-const { resolveAdapterServer, serverContext } = require("./helpers/server-context");
+const { describe, afterEach, it, beforeEach, mock } = require("node:test");
+const assert = require("node:assert/strict");
+const specDirectory = require("node:path").resolve(__dirname, "../../spec");
+const { resolveAdapterServer, serverContext } = require("../../spec/helpers/server-context");
 const path = require("path");
 const { pathToFileURL } = require("url");
-const { stdioServer, managedServer } = require("../lib/server");
+const { stdioServer, managedServer } = require("../../lib/server");
 const resolveServerWithContext = (context, configuredPath) => {
   lumine.config.set(stdioServer.configuredPathKey, configuredPath);
   return resolveAdapterServer({ stdioServer }, context);
 };
 const resolveServer = (configuredPath, managedServer = null) =>
-  resolveServerWithContext(serverContext({ rootPath: __dirname, managedServer }), configuredPath);
+  resolveServerWithContext(
+    serverContext({ rootPath: specDirectory, managedServer }),
+    configuredPath,
+  );
 
 const registerAdapter = (serviceOptions = {}) => {
   let adapter;
@@ -29,36 +35,36 @@ describe("ide-css server resolution", () => {
 
   it("prefers the configured path", async () => {
     const launch = await resolveServer(process.execPath);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.args).toEqual(["--stdio"]);
+    assert.equal(launch.command, process.execPath);
+    assert.deepEqual(launch.args, ["--stdio"]);
   });
 
   it("falls back to the bundled server module", async () => {
     const launch = await resolveServer("");
-    expect(launch.command).toBe(process.execPath);
+    assert.equal(launch.command, process.execPath);
     const bundled = require.resolve("vscode-langservers-extracted/bin/vscode-css-language-server");
-    expect(launch.args).toEqual([bundled, "--stdio"]);
-    expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
+    assert.deepEqual(launch.args, [bundled, "--stdio"]);
+    assert.equal(launch.env.ELECTRON_RUN_AS_NODE, "1");
   });
 
   it("prefers a managed install over the bundled server", async () => {
     const managed = {
-      modulePath: require.resolve("./helpers/server-context"),
+      modulePath: require.resolve("../../spec/helpers/server-context"),
       version: "9.9.9",
     };
     const launch = await resolveServer("", managed);
-    expect(launch.args).toEqual([managed.modulePath, "--stdio"]);
+    assert.deepEqual(launch.args, [managed.modulePath, "--stdio"]);
     // Reported in the session details, so which copy is running is visible.
-    expect(launch.version).toBe("9.9.9");
-    expect((await resolveServer(process.execPath, managed)).command).toBe(process.execPath);
+    assert.equal(launch.version, "9.9.9");
+    assert.equal((await resolveServer(process.execPath, managed)).command, process.execPath);
   });
 
   it("declares the bundled floor so uninstall falls back", () => {
     // The dependency is always present, so removing the managed copy returns to
     // a working server rather than to none.
-    expect(managedServer.source).toBe("npm");
-    expect(managedServer.bundled).toBe(true);
-    expect(managedServer.module).toContain("node_modules/");
+    assert.equal(managedServer.source, "npm");
+    assert.equal(managedServer.bundled, true);
+    assert.ok(managedServer.module.includes("node_modules/"));
   });
 });
 
@@ -77,25 +83,25 @@ describe("ide-css adapter", () => {
   });
 
   it("registers CSS, SCSS and Less with their protocol language IDs", async () => {
-    expect(adapter.id).toBe("ide-css");
-    expect(adapter.grammarScopes).toEqual(["source.css", "source.css.scss", "source.css.less"]);
-    expect(adapter.languageIdForScope("source.css")).toBe("css");
-    expect(adapter.languageIdForScope("source.css.scss")).toBe("scss");
-    expect(adapter.languageIdForScope("source.css.less")).toBe("less");
-    expect(adapter.settingsKeyPaths).toEqual(["ide-css"]);
-    expect(adapter.stdioServer.configuredPathKey).toBe("ide-css.serverPath");
-    expect(adapter.managedServer).toBeUndefined();
-    expect(adapter.restartKeyPaths).toEqual(["ide-css.customData"]);
-    const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: __dirname }));
-    expect(launch.cwd).toBe(__dirname);
-    expect(launch.transport).toBe("stdio");
-    expect(launch.args).toEqual([adapter.stdioServer.bundledModule(), "--stdio"]);
+    assert.equal(adapter.id, "ide-css");
+    assert.deepEqual(adapter.grammarScopes, ["source.css", "source.css.scss", "source.css.less"]);
+    assert.equal(adapter.languageIdForScope("source.css"), "css");
+    assert.equal(adapter.languageIdForScope("source.css.scss"), "scss");
+    assert.equal(adapter.languageIdForScope("source.css.less"), "less");
+    assert.deepEqual(adapter.settingsKeyPaths, ["ide-css"]);
+    assert.equal(adapter.stdioServer.configuredPathKey, "ide-css.serverPath");
+    assert.equal(adapter.managedServer, undefined);
+    assert.deepEqual(adapter.restartKeyPaths, ["ide-css.customData"]);
+    const launch = await resolveAdapterServer(adapter, serverContext({ rootPath: specDirectory }));
+    assert.equal(launch.cwd, specDirectory);
+    assert.equal(launch.transport, "stdio");
+    assert.deepEqual(launch.args, [adapter.stdioServer.bundledModule(), "--stdio"]);
   });
 
   it("offers the managed server when IDE applies npm overrides", () => {
     const managed = registerAdapter({ supportsManagedNpmOverrides: true });
     try {
-      expect(managed.adapter.managedServer).toEqual(managedServer);
+      assert.deepEqual(managed.adapter.managedServer, managedServer);
     } finally {
       managed.disposable.dispose();
     }
@@ -103,21 +109,21 @@ describe("ide-css adapter", () => {
 
   it("declares supported URI schemes, custom data, and the static formatter capability", () => {
     lumine.config.set("ide-css.customData", ["config/css-data.json", "https://x.test/css.json"]);
-    expect(adapter.getInitializationOptions({ rootPath: __dirname })).toEqual({
+    assert.deepEqual(adapter.getInitializationOptions({ rootPath: specDirectory }), {
       provideFormatter: true,
       handledSchemas: ["file", "http", "https"],
     });
-    expect(adapter.getInitializedNotifications({ rootPath: __dirname })).toEqual([
+    assert.deepEqual(adapter.getInitializedNotifications({ rootPath: specDirectory }), [
       {
         method: "css/customDataChanged",
         params: [
-          pathToFileURL(path.join(__dirname, "config", "css-data.json")).href,
+          pathToFileURL(path.join(specDirectory, "config", "css-data.json")).href,
           "https://x.test/css.json",
         ],
       },
     ]);
     lumine.config.set("ide-css.features.format", false);
-    expect(adapter.getInitializationOptions().provideFormatter).toBe(true);
+    assert.equal(adapter.getInitializationOptions().provideFormatter, true);
   });
 
   it("returns compatibility-shaped scoped settings for all three languages", () => {
@@ -128,23 +134,23 @@ describe("ide-css adapter", () => {
     lumine.config.set("ide-css.languages.scss", false);
 
     const css = adapter.getSettings().css;
-    expect(css.validate).toBe(true);
-    expect(css.completion.completePropertyWithSemicolon).toBe(false);
-    expect(css.hover.references).toBe(false);
-    expect(css.lint.unknownProperties).toBe("error");
-    expect(css.lint.hexColorLength).toBe("error");
-    expect(css.lint.propertyIgnoredDueToDisplay).toBe("warning");
-    expect(css.lint.validProperties).toEqual(["custom-prop"]);
-    expect(adapter.getSettings().scss.validate).toBe(false);
-    expect(adapter.getSettings().less.validate).toBe(true);
-    expect(adapter.getWorkspaceConfiguration).toBeUndefined();
+    assert.equal(css.validate, true);
+    assert.equal(css.completion.completePropertyWithSemicolon, false);
+    assert.equal(css.hover.references, false);
+    assert.equal(css.lint.unknownProperties, "error");
+    assert.equal(css.lint.hexColorLength, "error");
+    assert.equal(css.lint.propertyIgnoredDueToDisplay, "warning");
+    assert.deepEqual(css.lint.validProperties, ["custom-prop"]);
+    assert.equal(adapter.getSettings().scss.validate, false);
+    assert.equal(adapter.getSettings().less.validate, true);
+    assert.equal(adapter.getWorkspaceConfiguration, undefined);
   });
 
   it("turns all three validators off with the diagnostics feature", () => {
     lumine.config.set("ide-css.features.diagnostics", false);
-    expect(adapter.getSettings().css.validate).toBe(false);
-    expect(adapter.getSettings().scss.validate).toBe(false);
-    expect(adapter.getSettings().less.validate).toBe(false);
+    assert.equal(adapter.getSettings().css.validate, false);
+    assert.equal(adapter.getSettings().scss.validate, false);
+    assert.equal(adapter.getSettings().less.validate, false);
   });
 
   it("preserves grammar-scoped diagnostic overrides", () => {
@@ -152,14 +158,14 @@ describe("ide-css adapter", () => {
     lumine.config.set("ide-css.features.diagnostics", true, {
       scopeSelector: ".source.css.scss",
     });
-    expect(adapter.getSettings().css.validate).toBe(false);
-    expect(adapter.getSettings().scss.validate).toBe(true);
-    expect(adapter.getSettings().less.validate).toBe(false);
+    assert.equal(adapter.getSettings().css.validate, false);
+    assert.equal(adapter.getSettings().scss.validate, true);
+    assert.equal(adapter.getSettings().less.validate, false);
   });
 
   it("offers switches for exactly the capabilities consumed by the editor", () => {
-    const { configSchema } = require("../package.json");
-    expect(Object.keys(configSchema.features.properties)).toEqual([
+    const { configSchema } = require("../../package.json");
+    assert.deepEqual(Object.keys(configSchema.features.properties), [
       "diagnostics",
       "autocomplete",
       "hover",
@@ -173,7 +179,7 @@ describe("ide-css adapter", () => {
   });
 
   it("describes every titled configuration setting", () => {
-    const pkg = require("../package.json");
+    const pkg = require("../../package.json");
     const missing = [];
     const visit = (value, keyPath = "") => {
       if (value?.title && !value.description) missing.push(keyPath);
@@ -181,8 +187,11 @@ describe("ide-css adapter", () => {
         visit(child, keyPath ? `${keyPath}.${key}` : key);
     };
     visit({ properties: pkg.configSchema });
-    expect(missing).toEqual([]);
-    expect(pkg.keywords.some((keyword) => pkg.name.includes(keyword))).toBe(false);
+    assert.deepEqual(missing, []);
+    assert.equal(
+      pkg.keywords.some((keyword) => pkg.name.includes(keyword)),
+      false,
+    );
   });
 });
 
@@ -198,7 +207,7 @@ describe("ide-css feature contracts", () => {
     "rename",
     "codeActions",
   ];
-  const definitions = require("../package.json").configSchema.features.properties;
+  const definitions = require("../../package.json").configSchema.features.properties;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("ide-css");
@@ -211,12 +220,12 @@ describe("ide-css feature contracts", () => {
 
   for (const feature of features) {
     it(`exposes ${feature} as an independent enabled-by-default switch`, () => {
-      expect(definitions[feature].type).toBe("boolean");
-      expect(definitions[feature].default).toBe(true);
+      assert.equal(definitions[feature].type, "boolean");
+      assert.equal(definitions[feature].default, true);
       const keyPath = `ide-css.features.${feature}`;
-      expect(lumine.config.get(keyPath)).toBe(true);
+      assert.equal(lumine.config.get(keyPath), true);
       lumine.config.set(keyPath, false);
-      expect(lumine.config.get(keyPath)).toBe(false);
+      assert.equal(lumine.config.get(keyPath), false);
     });
   }
 });
@@ -225,29 +234,32 @@ describe("ide-css shared server resolution", () => {
   afterEach(() => lumine.config.unset(stdioServer.configuredPathKey));
 
   it("uses the configured server without reading an invalid managed installation", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
     const launch = await resolveServerWithContext(context, process.execPath);
-    expect(launch.command).toBe(process.execPath);
-    expect(launch.version).toBeUndefined();
-    expect(getManagedServer).not.toHaveBeenCalled();
+    assert.equal(launch.command, process.execPath);
+    assert.equal(launch.version, undefined);
+    assert.equal(getManagedServer.mock.callCount(), 0);
   });
 
   it("reports an invalid managed installation before considering the bundled server", async () => {
-    const getManagedServer = jasmine
-      .createSpy("getManagedServer")
-      .and.throwError("The managed installation is corrupt.");
-    const context = serverContext({ rootPath: __dirname, getManagedServer });
-    await expectAsync(resolveServerWithContext(context, "")).toBeRejectedWithError(
-      "The managed installation is corrupt.",
+    const getManagedServer = mock.fn(() => {
+      throw new Error("The managed installation is corrupt.");
+    });
+    const context = serverContext({ rootPath: specDirectory, getManagedServer });
+    await assert.rejects(resolveServerWithContext(context, ""), {
+      message: "The managed installation is corrupt.",
+    });
+    assert.deepEqual(
+      getManagedServer.mock.calls.map((call) => call.arguments),
+      [[]],
     );
-    expect(getManagedServer).toHaveBeenCalledOnceWith();
   });
 
   it("preserves an unavailable selection as null", async () => {
-    const resolver = { select: jasmine.createSpy("select").and.resolveTo(null) };
-    expect(await resolveServerWithContext({ rootPath: __dirname, resolver }, "")).toBeNull();
+    const resolver = { select: mock.fn(async () => null) };
+    assert.equal(await resolveServerWithContext({ rootPath: specDirectory, resolver }, ""), null);
   });
 });
